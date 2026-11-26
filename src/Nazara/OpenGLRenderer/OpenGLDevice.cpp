@@ -163,8 +163,12 @@ namespace Nz
 	{
 		OnGpuDeviceRelease(this);
 
-		for (auto& asyncTransfer : m_activeAsyncTransfer)
-			m_referenceContext->glDeleteSync(asyncTransfer.completionFence);
+		// Don't call EnsureContext as it may throw, remaining fences will be freed with the contexts anyway
+		if (const GL::Context* context = GL::Context::GetCurrentContext(); context && context->GetDevice() == this)
+		{
+			for (auto& asyncTransfer : m_activeAsyncTransfer)
+				context->glDeleteSync(asyncTransfer.completionFence);
+		}
 
 		m_activeAsyncTransfer.clear();
 
@@ -215,6 +219,19 @@ namespace Nz
 
 		return contextPtr;
 #endif
+	}
+
+	const GL::Context& OpenGLDevice::EnsureContext() const
+	{
+		const GL::Context* activeContext = GL::Context::GetCurrentContext();
+		if (activeContext && activeContext->GetDevice() == this)
+			return *activeContext;
+
+		const GL::Context& threadContext = GetThreadContext();
+		if (!GL::Context::SetCurrentContext(&threadContext))
+			throw std::runtime_error("failed to activate context");
+
+		return threadContext;
 	}
 
 	void OpenGLDevice::Execute(const FunctionRef<void(GpuCommandBufferBuilder& builder)>& callback, QueueType /*queueType*/)
@@ -455,9 +472,12 @@ namespace Nz
 			asyncTransfer.Execute();
 		}
 
+		// Commands are submitted to the active context, which they may have changed because of transferCommands.Execute()
+		const GL::Context& context = EnsureContext();
+
 		if (waitForCompletion)
 		{
-			m_referenceContext->glFinish();
+			context.glFinish();
 			for (std::size_t i = 0; i < transferCommands.size(); ++i)
 			{
 				OpenGLAsyncCommands& asyncTransfer = SafeCast<OpenGLAsyncCommands&>(*transferCommands[i]);
@@ -467,7 +487,7 @@ namespace Nz
 		else
 		{
 			ActiveAsyncTransfer& activeTransfer = m_activeAsyncTransfer.emplace_back();
-			activeTransfer.completionFence = m_referenceContext->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+			activeTransfer.completionFence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
 			activeTransfer.asyncTransfers.reserve(transferCommands.size());
 			for (std::size_t i = 0; i < transferCommands.size(); ++i)
@@ -477,17 +497,22 @@ namespace Nz
 
 	void OpenGLDevice::UpdateAsyncTransfer()
 	{
+		if (m_activeAsyncTransfer.empty())
+			return;
+
+		const GL::Context& context = EnsureContext();
+
 		for (auto it = m_activeAsyncTransfer.begin(); it != m_activeAsyncTransfer.end();)
 		{
 			ActiveAsyncTransfer& transfer = *it;
 
-			GLenum success = m_referenceContext->glClientWaitSync(transfer.completionFence, 0, 0);
+			GLenum success = context.glClientWaitSync(transfer.completionFence, 0, 0);
 			if (success != GL_ALREADY_SIGNALED && success != GL_CONDITION_SATISFIED)
 			{
 				++it;
 				continue;
 			}
-			m_referenceContext->glDeleteSync(transfer.completionFence);
+			context.glDeleteSync(transfer.completionFence);
 
 			for (auto& asyncCommandPtr : transfer.asyncTransfers)
 				asyncCommandPtr->TriggerCallbacks();
@@ -498,13 +523,6 @@ namespace Nz
 
 	void OpenGLDevice::WaitForIdle()
 	{
-		const GL::Context* activeContext = GL::Context::GetCurrentContext();
-		if (!activeContext || activeContext->GetDevice() != this)
-		{
-			if (!GL::Context::SetCurrentContext(m_referenceContext.get()))
-				throw std::runtime_error("failed to activate context");
-		}
-
-		m_referenceContext->glFinish();
+		EnsureContext().glFinish();
 	}
 }

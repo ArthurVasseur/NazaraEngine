@@ -36,6 +36,8 @@ namespace Nz
 			std::shared_ptr<GL::Context> CreateContext(GL::ContextParams params) const;
 			std::shared_ptr<GL::Context> CreateContext(GL::ContextParams params, WindowHandle handle) const;
 
+			const GL::Context& EnsureContext() const;
+
 			void Execute(const FunctionRef<void(GpuCommandBufferBuilder& builder)>& callback, QueueType queueType) override;
 
 			const GpuDeviceInfo& GetDeviceInfo() const override;
