@@ -240,6 +240,7 @@ namespace Nz
 		OpenGLCommandBufferBuilder commandBufferBuilder(commandBuffer);
 		callback(commandBufferBuilder);
 
+		EnsureContext();
 		commandBuffer.Execute();
 	}
 
@@ -465,6 +466,8 @@ namespace Nz
 
 	void OpenGLDevice::SubmitAsyncCommands(std::span<std::unique_ptr<GpuAsyncCommands>> transferCommands, bool waitForCompletion)
 	{
+		EnsureContext();
+
 		// TODO: Implement multiple queues using multiple contexts
 		for (std::size_t i = 0; i < transferCommands.size(); ++i)
 		{

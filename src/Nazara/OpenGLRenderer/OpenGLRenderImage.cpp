@@ -23,6 +23,7 @@ namespace Nz
 		OpenGLCommandBufferBuilder builder(commandBuffer);
 		callback(builder);
 
+		m_owner.GetDevice().EnsureContext();
 		commandBuffer.Execute();
 	}
 
@@ -46,6 +47,8 @@ namespace Nz
 	void OpenGLRenderImage::SubmitCommandBuffer(GpuCommandBuffer* commandBuffer, QueueTypeFlags /*queueTypeFlags*/)
 	{
 		OpenGLCommandBuffer* oglCommandBuffer = SafeCast<OpenGLCommandBuffer*>(commandBuffer);
+
+		m_owner.GetDevice().EnsureContext();
 		oglCommandBuffer->Execute();
 	}
 }
