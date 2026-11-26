@@ -1067,7 +1067,7 @@ namespace Nz::GL
 		return true;
 	}
 
-	void Context::OnContextRelease()
+	void Context::ReleaseResources()
 	{
 		OnContextDestruction(this);
 

@@ -62,7 +62,7 @@ namespace Nz::GL
 		{
 			assert(m_display != EGL_NO_DISPLAY);
 
-			OnContextRelease();
+			ReleaseResources();
 			NotifyContextDestruction(this);
 
 			m_loader.eglDestroyContext(m_display, m_handle);

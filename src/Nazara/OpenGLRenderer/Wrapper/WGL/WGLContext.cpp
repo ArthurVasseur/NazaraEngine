@@ -64,7 +64,7 @@ namespace Nz::GL
 	{
 		if (m_handle)
 		{
-			OnContextRelease();
+			ReleaseResources();
 			NotifyContextDestruction(this);
 
 			m_loader.wglDeleteContext(m_handle);

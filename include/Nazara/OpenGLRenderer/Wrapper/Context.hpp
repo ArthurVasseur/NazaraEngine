@@ -191,6 +191,8 @@ namespace Nz::GL
 			inline void ResetDepthWriteMasks() const;
 			inline void ResetStencilWriteMasks() const;
 
+			void ReleaseResources(); //< has to be current
+
 			void SetCurrentTextureUnit(UInt32 textureUnit) const;
 			virtual void SetPresentMode(PresentMode presentMode) = 0;
 			void SetScissorBox(GLint x, GLint y, GLsizei width, GLsizei height) const;
@@ -215,7 +217,6 @@ namespace Nz::GL
 			virtual bool Activate() const = 0;
 			virtual void Desactivate() const = 0;
 			virtual const Loader& GetLoader() = 0;
-			void OnContextRelease();
 
 			virtual bool ImplementFallback(std::string_view function);
 

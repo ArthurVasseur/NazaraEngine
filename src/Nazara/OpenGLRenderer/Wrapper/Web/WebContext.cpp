@@ -55,7 +55,7 @@ namespace Nz::GL
 	{
 		if (m_handle != 0)
 		{
-			OnContextRelease();
+			ReleaseResources();
 			NotifyContextDestruction(this);
 
 			emscripten_webgl_destroy_context(m_handle);
