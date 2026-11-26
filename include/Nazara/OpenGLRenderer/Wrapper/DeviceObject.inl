@@ -66,18 +66,7 @@ namespace Nz::GL
 	const Context& DeviceObject<C, ObjectType, CreateArgs...>::EnsureDeviceContext() const
 	{
 		assert(m_device);
-
-		const Context* activeContext = Context::GetCurrentContext();
-		if (!activeContext || activeContext->GetDevice() != m_device)
-		{
-			const Context& referenceContext = m_device->GetThreadContext();
-			if (!Context::SetCurrentContext(&referenceContext))
-				throw std::runtime_error("failed to activate context");
-
-			return referenceContext;
-		}
-
-		return *activeContext;
+		return m_device->EnsureContext();
 	}
 
 	template<typename C, GLenum ObjectType, typename... CreateArgs>
