@@ -15,6 +15,7 @@
 #include <Nazara/Renderer/GpuDevice.hpp>
 #include <Nazara/Renderer/GpuDeviceInfo.hpp>
 #include <Nazara/Renderer/Renderer.hpp>
+#include <functional>
 #include <mutex>
 #include <unordered_set>
 #include <vector>
@@ -33,6 +34,8 @@ namespace Nz
 			OpenGLDevice(OpenGLDevice&&) = delete; ///TODO?
 			~OpenGLDevice();
 
+			using ReleaseCallback = std::function<void(const GL::Context& context)>;
+
 			std::shared_ptr<GL::Context> CreateContext(GL::ContextParams params) const;
 			std::shared_ptr<GL::Context> CreateContext(GL::ContextParams params, WindowHandle handle) const;
 
@@ -41,6 +44,7 @@ namespace Nz
 			void Execute(const FunctionRef<void(GpuCommandBufferBuilder& builder)>& callback, QueueType queueType) override;
 
 			void FlushContextWork(const GL::Context& context) const;
+			void FlushReleaseQueue(); //< has to be called by a thread owning a context of this device
 
 			const GpuDeviceInfo& GetDeviceInfo() const override;
 			const GpuDeviceFeatures& GetEnabledFeatures() const override;
@@ -68,6 +72,8 @@ namespace Nz
 			inline void NotifySamplerDestruction(GLuint sampler) const;
 			inline void NotifyTextureDestruction(GLuint texture) const;
 
+			void PushReleaseCallback(ReleaseCallback callback) const;
+
 			void SubmitAsyncCommands(std::span<std::unique_ptr<GpuAsyncCommands>> transferCommands, bool waitForCompletion = false) override;
 
 			void UpdateAsyncTransfer();
@@ -79,7 +85,9 @@ namespace Nz
 			OpenGLDevice& operator=(OpenGLDevice&&) = delete; ///TODO?
 
 		private:
+			void FlushContextReleaseQueue() const;
 			inline void NotifyContextDestruction(const GL::Context& context) const;
+			void PushContextForRelease(std::shared_ptr<GL::Context> context) const;
 
 			struct ActiveAsyncTransfer
 			{
@@ -93,14 +101,25 @@ namespace Nz
 				GLsync fence;
 			};
 
+			struct ThreadContext
+			{
+				~ThreadContext();
+
+				const OpenGLDevice* device = nullptr;
+				std::shared_ptr<GL::Context> context;
+			};
+
 			// Declared first to outlive every context (they unregister themselves on destruction)
 			mutable std::mutex m_contextMutex;
+			mutable std::mutex m_releaseQueueMutex;
 			mutable std::mutex m_pendingFenceMutex;
+			mutable std::vector<ReleaseCallback> m_releaseQueue;
+			mutable std::vector<std::shared_ptr<GL::Context>> m_contextReleaseQueue;
 			mutable std::vector<PendingFence> m_pendingFences;
 			std::shared_ptr<GL::Context> m_referenceContext;
 			std::vector<ActiveAsyncTransfer> m_activeAsyncTransfer;
 			mutable std::unordered_set<const GL::Context*> m_contexts;
-			mutable ThreadLocalData<std::shared_ptr<GL::Context>> m_threadContexts;
+			mutable ThreadLocalData<ThreadContext> m_threadContexts;
 			GpuDeviceInfo m_deviceInfo;
 			GL::Loader& m_loader;
 	};

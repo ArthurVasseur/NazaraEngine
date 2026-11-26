@@ -156,7 +156,9 @@ namespace Nz
 		}
 
 		// Reuse the reference context as this thread context to avoid creating a redundant one
-		m_threadContexts.GetOrCreate(m_referenceContext);
+		ThreadContext& threadContext = m_threadContexts.GetOrCreate();
+		threadContext.device = this;
+		threadContext.context = m_referenceContext;
 	}
 
 	OpenGLDevice::~OpenGLDevice()
@@ -176,8 +178,15 @@ namespace Nz
 		m_activeAsyncTransfer.clear();
 		m_pendingFences.clear();
 
+		// Queued objects are freed along with the contexts they belong to
+		{
+			std::lock_guard lock(m_releaseQueueMutex);
+			m_releaseQueue.clear();
+		}
+
 		// Free thread contexts before the context they share their objects with
 		m_threadContexts.Clear();
+		FlushContextReleaseQueue();
 
 		// Free reference context first as it will unregister itself from m_contexts
 		m_referenceContext.reset();
@@ -248,6 +257,18 @@ namespace Nz
 		commandBuffer.Execute();
 	}
 
+	void OpenGLDevice::FlushContextReleaseQueue() const
+	{
+		std::vector<std::shared_ptr<GL::Context>> contexts;
+		{
+			std::lock_guard lock(m_releaseQueueMutex);
+			contexts.swap(m_contextReleaseQueue);
+		}
+
+		// Their own objects were freed by the thread owning them, only the contexts are left to delete
+		contexts.clear();
+	}
+
 	void OpenGLDevice::FlushContextWork(const GL::Context& context) const
 	{
 		GLsync fence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -259,6 +280,24 @@ namespace Nz
 
 		std::lock_guard lock(m_pendingFenceMutex);
 		m_pendingFences.push_back({ &context, fence });
+	}
+
+	void OpenGLDevice::FlushReleaseQueue()
+	{
+		std::vector<ReleaseCallback> callbacks;
+		{
+			std::lock_guard lock(m_releaseQueueMutex);
+			callbacks.swap(m_releaseQueue);
+		}
+
+		if (!callbacks.empty())
+		{
+			const GL::Context& context = EnsureContext();
+			for (const ReleaseCallback& callback : callbacks)
+				callback(context);
+		}
+
+		FlushContextReleaseQueue();
 	}
 
 	const GpuDeviceInfo& OpenGLDevice::GetDeviceInfo() const
@@ -274,8 +313,8 @@ namespace Nz
 
 	const GL::Context& OpenGLDevice::GetThreadContext() const
 	{
-		std::shared_ptr<GL::Context>& threadContext = m_threadContexts.GetOrCreate();
-		if (!threadContext)
+		ThreadContext& threadContext = m_threadContexts.GetOrCreate();
+		if (!threadContext.context)
 		{
 			const GL::ContextParams& referenceParams = m_referenceContext->GetParams();
 
@@ -283,12 +322,15 @@ namespace Nz
 			params.validationLevel = referenceParams.validationLevel;
 			params.wrapErrorHandling = referenceParams.wrapErrorHandling;
 
-			threadContext = CreateContext(params);
-			if (!threadContext)
+			std::shared_ptr<GL::Context> context = CreateContext(params);
+			if (!context)
 				throw std::runtime_error("failed to create thread context");
+
+			threadContext.device = this;
+			threadContext.context = std::move(context);
 		}
 
-		return *threadContext;
+		return *threadContext.context;
 	}
 
 	std::unique_ptr<GpuAsyncCommands> OpenGLDevice::InstantiateAsyncCommands(QueueType /*queueType*/)
@@ -481,6 +523,18 @@ namespace Nz
 		return false;
 	}
 
+	void OpenGLDevice::PushContextForRelease(std::shared_ptr<GL::Context> context) const
+	{
+		std::lock_guard lock(m_releaseQueueMutex);
+		m_contextReleaseQueue.push_back(std::move(context));
+	}
+
+	void OpenGLDevice::PushReleaseCallback(ReleaseCallback callback) const
+	{
+		std::lock_guard lock(m_releaseQueueMutex);
+		m_releaseQueue.push_back(std::move(callback));
+	}
+
 	void OpenGLDevice::SubmitAsyncCommands(std::span<std::unique_ptr<GpuAsyncCommands>> transferCommands, bool waitForCompletion)
 	{
 		EnsureContext();
@@ -562,6 +616,21 @@ namespace Nz
 
 			context.glDeleteSync(pendingFence.fence);
 		}
+	}
+
+	OpenGLDevice::ThreadContext::~ThreadContext()
+	{
+		if (!context)
+			return;
+
+		// Deleting a context from the thread owning it blocks forever on some drivers, let the device do it
+		if (GL::Context::GetCurrentContext() == context.get())
+		{
+			context->ReleaseResources();
+			GL::Context::SetCurrentContext(nullptr);
+		}
+
+		device->PushContextForRelease(std::move(context));
 	}
 
 	void OpenGLDevice::WaitForIdle()

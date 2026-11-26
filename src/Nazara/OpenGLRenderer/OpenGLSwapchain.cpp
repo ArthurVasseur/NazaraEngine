@@ -87,6 +87,7 @@ namespace Nz
 	RenderFrame OpenGLSwapchain::AcquireFrame()
 	{
 		m_device.UpdateAsyncTransfer();
+		m_device.FlushReleaseQueue();
 
 		bool sizeInvalidated = m_sizeInvalidated;
 		m_sizeInvalidated = false;

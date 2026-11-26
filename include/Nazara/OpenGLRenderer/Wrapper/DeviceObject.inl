@@ -46,9 +46,18 @@ namespace Nz::GL
 	{
 		if (IsValid())
 		{
-			const Context& context = EnsureDeviceContext();
+			// Don't activate (or worse, create) a context just to delete an object
+			const Context* activeContext = Context::GetCurrentContext();
+			if (activeContext && activeContext->GetDevice() == m_device)
+				C::DestroyHelper(*m_device, *activeContext, m_objectId);
+			else
+			{
+				m_device->PushReleaseCallback([device = m_device.Get(), objectId = m_objectId.Get()](const Context& context)
+				{
+					C::DestroyHelper(*device, context, objectId);
+				});
+			}
 
-			C::DestroyHelper(*m_device, context, m_objectId);
 			m_objectId = InvalidObject;
 		}
 	}
