@@ -189,13 +189,13 @@ int main(int argc, char* argv[])
 	
 	Nz::MaterialPass customForwardPass;
 	customForwardPass.states.depthBuffer = true;
-	customForwardPass.renderQueue = renderQueueRegistry.GetIndex("ForwardOpaque");
+	customForwardPass.renderQueue = Nz::SafeCast<Nz::UInt32>(renderQueueRegistry.GetIndex("ForwardOpaque"));
 	customForwardPass.shaders.emplace_back(std::make_shared<Nz::UberShader>(nzsl::ShaderStageType::Fragment, deferredFrag));
 	customForwardPass.shaders.emplace_back(std::make_shared<Nz::UberShader>(nzsl::ShaderStageType::Vertex, nzsl::ParseFromFile(shaderDir / "deferred_vert.nzsl")));
 	settings.AddPass("ForwardPass", customForwardPass);
 
 	Nz::MaterialPass customDepthPass = customForwardPass;
-	customDepthPass.renderQueue = renderQueueRegistry.GetIndex("DepthOpaque");
+	customDepthPass.renderQueue = Nz::SafeCast<Nz::UInt32>(renderQueueRegistry.GetIndex("DepthOpaque"));
 	customDepthPass.options[Nz::CRC32("DepthPass")] = true;
 	settings.AddPass("DepthPass", customDepthPass);
 
@@ -247,7 +247,7 @@ int main(int argc, char* argv[])
 
 	const Nz::ViewerInstancePtr& viewerInstance = viewer.GetViewerInstance();
 
-	Nz::GpuDynamicArray instanceBuffer(*device, Nz::PredefinedInstanceOffsets.totalSize);
+	Nz::GpuDynamicArray instanceBuffer(*device, Nz::SafeCast<Nz::UInt32>(Nz::PredefinedInstanceOffsets.totalSize));
 
 	auto SetInstanceWorldMatrix = [&](Nz::UInt32 instanceIndex, const Nz::Matrix4f& worldMatrix)
 	{
