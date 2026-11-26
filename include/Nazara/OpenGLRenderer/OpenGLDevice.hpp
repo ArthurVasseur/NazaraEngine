@@ -15,6 +15,7 @@
 #include <Nazara/Renderer/GpuDevice.hpp>
 #include <Nazara/Renderer/GpuDeviceInfo.hpp>
 #include <Nazara/Renderer/Renderer.hpp>
+#include <mutex>
 #include <unordered_set>
 #include <vector>
 
@@ -81,6 +82,8 @@ namespace Nz
 				GLsync completionFence;
 			};
 
+			// Declared first to outlive every context (they unregister themselves on destruction)
+			mutable std::mutex m_contextMutex;
 			std::shared_ptr<GL::Context> m_referenceContext;
 			std::vector<ActiveAsyncTransfer> m_activeAsyncTransfer;
 			mutable std::unordered_set<const GL::Context*> m_contexts;

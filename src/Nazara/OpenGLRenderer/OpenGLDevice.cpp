@@ -150,7 +150,10 @@ namespace Nz
 			};
 		}
 
-		m_contexts.insert(m_referenceContext.get());
+		{
+			std::lock_guard lock(m_contextMutex);
+			m_contexts.insert(m_referenceContext.get());
+		}
 	}
 
 	OpenGLDevice::~OpenGLDevice()
@@ -175,7 +178,13 @@ namespace Nz
 		params.type = m_referenceContext->GetParams().type;
 
 		auto contextPtr = m_loader.CreateContext(this, params, m_referenceContext.get());
-		m_contexts.insert(contextPtr.get());
+		if (!contextPtr)
+			return {};
+
+		{
+			std::lock_guard lock(m_contextMutex);
+			m_contexts.insert(contextPtr.get());
+		}
 
 		return contextPtr;
 #endif
@@ -190,7 +199,13 @@ namespace Nz
 		params.type = m_referenceContext->GetParams().type;
 
 		auto contextPtr = m_loader.CreateContext(this, params, handle, m_referenceContext.get());
-		m_contexts.insert(contextPtr.get());
+		if (!contextPtr)
+			return {};
+
+		{
+			std::lock_guard lock(m_contextMutex);
+			m_contexts.insert(contextPtr.get());
+		}
 
 		return contextPtr;
 #endif
