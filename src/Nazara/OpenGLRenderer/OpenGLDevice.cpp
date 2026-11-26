@@ -154,6 +154,9 @@ namespace Nz
 			std::lock_guard lock(m_contextMutex);
 			m_contexts.insert(m_referenceContext.get());
 		}
+
+		// Reuse the reference context as this thread context to avoid creating a redundant one
+		m_threadContexts.GetOrCreate(m_referenceContext);
 	}
 
 	OpenGLDevice::~OpenGLDevice()
@@ -164,6 +167,9 @@ namespace Nz
 			m_referenceContext->glDeleteSync(asyncTransfer.completionFence);
 
 		m_activeAsyncTransfer.clear();
+
+		// Free thread contexts before the context they share their objects with
+		m_threadContexts.Clear();
 
 		// Free reference context first as it will unregister itself from m_contexts
 		m_referenceContext.reset();
@@ -233,10 +239,19 @@ namespace Nz
 
 	const GL::Context& OpenGLDevice::GetThreadContext() const
 	{
-		bool created;
-		auto& threadContext = m_threadContexts.GetOrCreate(created);
-		if (created)
-			threadContext = CreateContext({});
+		std::shared_ptr<GL::Context>& threadContext = m_threadContexts.GetOrCreate();
+		if (!threadContext)
+		{
+			const GL::ContextParams& referenceParams = m_referenceContext->GetParams();
+
+			GL::ContextParams params;
+			params.validationLevel = referenceParams.validationLevel;
+			params.wrapErrorHandling = referenceParams.wrapErrorHandling;
+
+			threadContext = CreateContext(params);
+			if (!threadContext)
+				throw std::runtime_error("failed to create thread context");
+		}
 
 		return *threadContext;
 	}
