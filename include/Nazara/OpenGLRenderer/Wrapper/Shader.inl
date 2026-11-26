@@ -69,14 +69,16 @@ namespace Nz::GL
 	{
 		assert(m_objectId);
 
-		m_device->GetThreadContext().glShaderBinary(1U, &m_objectId.Get(), binaryFormat, binary, length);
+		const Context& context = EnsureDeviceContext();
+		context.glShaderBinary(1U, &m_objectId.Get(), binaryFormat, binary, length);
 	}
 
 	inline void Shader::SetSource(const char* source, GLint length)
 	{
 		assert(m_objectId);
 
-		m_device->GetThreadContext().glShaderSource(m_objectId, 1U, &source, &length);
+		const Context& context = EnsureDeviceContext();
+		context.glShaderSource(m_objectId, 1U, &source, &length);
 	}
 
 	inline void Shader::SetSource(std::string_view source)
