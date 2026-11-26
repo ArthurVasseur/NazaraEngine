@@ -168,9 +168,13 @@ namespace Nz
 		{
 			for (auto& asyncTransfer : m_activeAsyncTransfer)
 				context->glDeleteSync(asyncTransfer.completionFence);
+
+			for (const PendingFence& pendingFence : m_pendingFences)
+				context->glDeleteSync(pendingFence.fence);
 		}
 
 		m_activeAsyncTransfer.clear();
+		m_pendingFences.clear();
 
 		// Free thread contexts before the context they share their objects with
 		m_threadContexts.Clear();
@@ -240,8 +244,21 @@ namespace Nz
 		OpenGLCommandBufferBuilder commandBufferBuilder(commandBuffer);
 		callback(commandBufferBuilder);
 
-		EnsureContext();
+		WaitForContextWork();
 		commandBuffer.Execute();
+	}
+
+	void OpenGLDevice::FlushContextWork(const GL::Context& context) const
+	{
+		GLsync fence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		if (!fence)
+			return;
+
+		// The fence has to reach the GPU
+		context.glFlush();
+
+		std::lock_guard lock(m_pendingFenceMutex);
+		m_pendingFences.push_back({ &context, fence });
 	}
 
 	const GpuDeviceInfo& OpenGLDevice::GetDeviceInfo() const
@@ -492,6 +509,9 @@ namespace Nz
 			ActiveAsyncTransfer& activeTransfer = m_activeAsyncTransfer.emplace_back();
 			activeTransfer.completionFence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
+			// Let the other contexts wait for these transfers
+			FlushContextWork(context);
+
 			activeTransfer.asyncTransfers.reserve(transferCommands.size());
 			for (std::size_t i = 0; i < transferCommands.size(); ++i)
 				activeTransfer.asyncTransfers.push_back(StaticUniquePointerCast<OpenGLAsyncCommands>(std::move(transferCommands[i])));
@@ -521,6 +541,26 @@ namespace Nz
 				asyncCommandPtr->TriggerCallbacks();
 
 			it = m_activeAsyncTransfer.erase(it);
+		}
+	}
+
+	void OpenGLDevice::WaitForContextWork() const
+	{
+		const GL::Context& context = EnsureContext();
+
+		std::vector<PendingFence> pendingFences;
+		{
+			std::lock_guard lock(m_pendingFenceMutex);
+			pendingFences.swap(m_pendingFences);
+		}
+
+		for (const PendingFence& pendingFence : pendingFences)
+		{
+			// Commands submitted on the same context are already ordered
+			if (pendingFence.producer != &context)
+				context.glWaitSync(pendingFence.fence, 0, GL_TIMEOUT_IGNORED);
+
+			context.glDeleteSync(pendingFence.fence);
 		}
 	}
 

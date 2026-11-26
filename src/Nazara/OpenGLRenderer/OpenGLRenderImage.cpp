@@ -23,7 +23,8 @@ namespace Nz
 		OpenGLCommandBufferBuilder builder(commandBuffer);
 		callback(builder);
 
-		m_owner.GetDevice().EnsureContext();
+		m_owner.GetDevice().WaitForContextWork();
+
 		commandBuffer.Execute();
 	}
 
@@ -48,7 +49,8 @@ namespace Nz
 	{
 		OpenGLCommandBuffer* oglCommandBuffer = SafeCast<OpenGLCommandBuffer*>(commandBuffer);
 
-		m_owner.GetDevice().EnsureContext();
+		m_owner.GetDevice().WaitForContextWork();
+
 		oglCommandBuffer->Execute();
 	}
 }

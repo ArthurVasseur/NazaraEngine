@@ -40,6 +40,8 @@ namespace Nz
 
 			void Execute(const FunctionRef<void(GpuCommandBufferBuilder& builder)>& callback, QueueType queueType) override;
 
+			void FlushContextWork(const GL::Context& context) const;
+
 			const GpuDeviceInfo& GetDeviceInfo() const override;
 			const GpuDeviceFeatures& GetEnabledFeatures() const override;
 			inline const GL::Context& GetReferenceContext() const;
@@ -70,6 +72,7 @@ namespace Nz
 
 			void UpdateAsyncTransfer();
 
+			void WaitForContextWork() const;
 			void WaitForIdle() override;
 
 			OpenGLDevice& operator=(const OpenGLDevice&) = delete;
@@ -84,8 +87,16 @@ namespace Nz
 				GLsync completionFence;
 			};
 
+			struct PendingFence
+			{
+				const GL::Context* producer;
+				GLsync fence;
+			};
+
 			// Declared first to outlive every context (they unregister themselves on destruction)
 			mutable std::mutex m_contextMutex;
+			mutable std::mutex m_pendingFenceMutex;
+			mutable std::vector<PendingFence> m_pendingFences;
 			std::shared_ptr<GL::Context> m_referenceContext;
 			std::vector<ActiveAsyncTransfer> m_activeAsyncTransfer;
 			mutable std::unordered_set<const GL::Context*> m_contexts;
