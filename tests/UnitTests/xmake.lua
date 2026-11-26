@@ -18,12 +18,31 @@ target("UnitTests", function ()
         add_defines("CATCH_CONFIG_NO_POSIX_SIGNALS")
     end
 
-    add_deps("NazaraAudio", "NazaraCore", "NazaraNetwork", "NazaraPhysics2D", "NazaraTextRenderer")
+    local dep_option = {
+        NazaraAudio = has_config("audio"),
+        NazaraCore = true,
+        NazaraNetwork = has_config("network"),
+        NazaraPhysics2D = has_config("physics2d"),
+        NazaraTextRenderer = has_config("textrenderer")
+    }
+
+    for dep, enabled in pairs(dep_option) do
+        if enabled then
+            local moduleName = dep:gsub("Nazara", "")
+
+            add_deps(dep)
+            add_files("Engine/" .. moduleName .. "/**.cpp")
+            add_defines("NAZARA_UNITTESTS_" .. moduleName:upper())
+        end
+    end
+
+    add_files("Engine/Math/**.cpp")
+
     add_deps("UnitTests_sub1", "UnitTests_sub2", { links = {} })
     add_packages("catch2", "entt", "frozen")
     add_headerfiles("Engine/**.hpp", { prefixdir = "private", install = false })
     add_files("resources.cpp")
-    add_files("Engine/**.cpp")
+
     add_includedirs(".")
     add_tests("run_tests")
 

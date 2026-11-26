@@ -1,7 +1,9 @@
-target("PlayMusic")
-	add_deps("NazaraAudio")
-	add_files("main.cpp")
+if has_config("audio") then
+	target("PlayMusic")
+		add_deps("NazaraAudio")
+		add_files("main.cpp")
 
-	if is_plat("wasm") then
-		add_ldflags("--preload-file assets/examples/", {force = true})
-	end
+		if is_plat("wasm") then
+			add_ldflags("--preload-file assets/examples/", {force = true})
+		end
+end
