@@ -13,14 +13,18 @@ namespace Nz
 	template<typename T>
 	void ThreadLocalData<T>::Clear()
 	{
-		std::unique_lock registryLock(Detail::ThreadLocalDataWatcher::GetRegistryMutex());
-		std::unique_lock lock(m_mutex);
-		for (auto&& [threadId, entry] : m_data)
+		decltype(m_data) data;
 		{
-			NazaraUnused(threadId);
-			entry.watcher->Unregister(this);
+			std::unique_lock registryLock(Detail::ThreadLocalDataWatcher::GetRegistryMutex());
+			std::unique_lock lock(m_mutex);
+			for (auto&& [threadId, entry] : m_data)
+			{
+				NazaraUnused(threadId);
+				entry.watcher->Unregister(this);
+			}
+			data = std::move(m_data);
+			m_data.clear();
 		}
-		m_data.clear();
 	}
 
 	template<typename T>
@@ -93,7 +97,17 @@ namespace Nz
 	template<typename T>
 	void ThreadLocalData<T>::OnThreadExit(std::thread::id threadId)
 	{
-		std::unique_lock lock(m_mutex);
-		m_data.erase(threadId);
+		DataEntry entry;
+		{
+			std::unique_lock lock(m_mutex);
+			auto it = m_data.find(threadId);
+			if (it == m_data.end())
+				return;
+
+			entry = std::move(it->second);
+			m_data.erase(it);
+		}
+
+		// entry is destroyed outside of the lock, as its destructor may use this ThreadLocalData
 	}
 }
