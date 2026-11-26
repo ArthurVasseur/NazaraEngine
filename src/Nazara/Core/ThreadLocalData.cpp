@@ -10,21 +10,28 @@ namespace Nz::Detail
 {
 	void ThreadLocalDataWatcher::Register(ThreadLocalDataBase* localData)
 	{
-		std::unique_lock lock(m_mutex);
 		NazaraAssert(std::find(m_dataList.begin(), m_dataList.end(), localData) == m_dataList.end());
 		m_dataList.push_back(localData);
 	}
 
 	void ThreadLocalDataWatcher::Unregister(ThreadLocalDataBase* localData)
 	{
-		std::unique_lock lock(m_mutex);
 		auto it = std::find(m_dataList.begin(), m_dataList.end(), localData);
 		NazaraAssert(it != m_dataList.end());
 		m_dataList.erase(it);
 	}
 
+	std::mutex& ThreadLocalDataWatcher::GetRegistryMutex()
+	{
+		static std::mutex mutex;
+		return mutex;
+	}
+
 	ThreadLocalDataWatcher& ThreadLocalDataWatcher::GetThreadWatcher()
 	{
+		// Construct the registry mutex first so that it outlives the watcher
+		GetRegistryMutex();
+
 		static thread_local ThreadLocalDataWatcher watcher;
 		return watcher;
 	}
@@ -32,7 +39,11 @@ namespace Nz::Detail
 	ThreadLocalDataWatcher::~ThreadLocalDataWatcher()
 	{
 		std::thread::id threadId = std::this_thread::get_id();
+
+		std::unique_lock lock(GetRegistryMutex());
 		for (ThreadLocalDataBase* data : m_dataList)
 			data->OnThreadExit(threadId);
+
+		m_dataList.clear();
 	}
 }

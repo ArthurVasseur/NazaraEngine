@@ -13,6 +13,7 @@ namespace Nz
 	template<typename T>
 	void ThreadLocalData<T>::Clear()
 	{
+		std::unique_lock registryLock(Detail::ThreadLocalDataWatcher::GetRegistryMutex());
 		std::unique_lock lock(m_mutex);
 		for (auto&& [threadId, entry] : m_data)
 		{
@@ -45,18 +46,39 @@ namespace Nz
 	{
 		std::thread::id threadId = std::this_thread::get_id();
 
+		// Fast path: only the owning thread can create its own entry
+		{
+			std::unique_lock lock(m_mutex);
+			auto it = m_data.find(threadId);
+			if (it != m_data.end())
+			{
+				created = false;
+
+				if constexpr (Detail::IsSmartPtr_v<T>)
+					return it->second.data;
+				else
+					return *it->second.data;
+			}
+		}
+
+		StoredType data;
+		if constexpr (Detail::IsSmartPtr_v<T>)
+			data = T{ std::forward<Args>(args)... };
+		else
+			data = std::make_unique<T>(std::forward<Args>(args)...);
+
+		Detail::ThreadLocalDataWatcher& watcher = Detail::ThreadLocalDataWatcher::GetThreadWatcher();
+
+		std::unique_lock registryLock(Detail::ThreadLocalDataWatcher::GetRegistryMutex());
 		std::unique_lock lock(m_mutex);
+
 		auto it = m_data.find(threadId);
 		if (it == m_data.end())
 		{
 			it = m_data.emplace(threadId, DataEntry{}).first;
-			if constexpr (Detail::IsSmartPtr_v<T>)
-				it->second.data = T{ std::forward<Args>(args)... };
-			else
-				it->second.data = std::make_unique<T>(std::forward<Args>(args)...);
-
-			it->second.watcher = &Detail::ThreadLocalDataWatcher::GetThreadWatcher();
-			it->second.watcher->Register(this);
+			it->second.data = std::move(data);
+			it->second.watcher = &watcher;
+			watcher.Register(this);
 			created = true;
 		}
 		else

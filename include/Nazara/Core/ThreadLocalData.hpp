@@ -39,18 +39,20 @@ namespace Nz
 				ThreadLocalDataWatcher(ThreadLocalDataWatcher&&) = delete;
 				~ThreadLocalDataWatcher();
 
+				// Both expect GetRegistryMutex() to be locked
 				void Register(ThreadLocalDataBase* localData);
 				void Unregister(ThreadLocalDataBase* localData);
 
 				ThreadLocalDataWatcher& operator=(const ThreadLocalDataWatcher&) = delete;
 				ThreadLocalDataWatcher& operator=(ThreadLocalDataWatcher&&) = delete;
 
+				// Registry-wide mutex, must always be locked before a ThreadLocalData mutex (and never the opposite)
+				static std::mutex& GetRegistryMutex();
 				static ThreadLocalDataWatcher& GetThreadWatcher();
 
 			private:
 				template<typename T> friend class ThreadLocalData;
 
-				std::mutex m_mutex;
 				std::vector<ThreadLocalDataBase*> m_dataList;
 		};
 
