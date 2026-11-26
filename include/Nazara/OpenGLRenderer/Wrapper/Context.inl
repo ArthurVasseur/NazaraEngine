@@ -12,6 +12,14 @@ namespace Nz::GL
 		return !m_hadAnyError;
 	}
 
+	inline void Context::FlushPendingDestructions() const
+	{
+		NazaraAssertMsg(GetCurrentContext() == this, "context must be current");
+
+		if (m_hasPendingDestructions.load(std::memory_order_acquire))
+			ApplyPendingDestructions();
+	}
+
 	inline bool Context::GetBoolean(GLenum name) const
 	{
 		GLboolean value;
@@ -98,6 +106,11 @@ namespace Nz::GL
 	inline const OpenGLVaoCache& Context::GetVaoCache() const
 	{
 		return m_vaoCache;
+	}
+
+	inline bool Context::IsCurrent() const
+	{
+		return m_isCurrent.load(std::memory_order_acquire);
 	}
 
 	inline bool Context::IsExtensionSupported(Extension extension) const

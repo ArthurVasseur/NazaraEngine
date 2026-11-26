@@ -237,14 +237,15 @@ namespace Nz
 	const GL::Context& OpenGLDevice::EnsureContext() const
 	{
 		const GL::Context* activeContext = GL::Context::GetCurrentContext();
-		if (activeContext && activeContext->GetDevice() == this)
-			return *activeContext;
+		if (!activeContext || activeContext->GetDevice() != this)
+		{
+			activeContext = &GetThreadContext();
+			if (!GL::Context::SetCurrentContext(activeContext))
+				throw std::runtime_error("failed to activate context");
+		}
 
-		const GL::Context& threadContext = GetThreadContext();
-		if (!GL::Context::SetCurrentContext(&threadContext))
-			throw std::runtime_error("failed to activate context");
-
-		return threadContext;
+		activeContext->FlushPendingDestructions();
+		return *activeContext;
 	}
 
 	void OpenGLDevice::Execute(const FunctionRef<void(GpuCommandBufferBuilder& builder)>& callback, QueueType /*queueType*/)
@@ -523,6 +524,19 @@ namespace Nz
 		return false;
 	}
 
+	void OpenGLDevice::NotifyObjectDestruction(GL::SharedObjectType type, GLuint objectId) const
+	{
+		// A context state and the VAOs it built from this object may only be touched by the thread owning it
+		{
+			std::lock_guard lock(m_contextMutex);
+			for (const GL::Context* context : m_contexts)
+				context->PushObjectDestruction(type, objectId);
+		}
+
+		if (const GL::Context* activeContext = GL::Context::GetCurrentContext(); activeContext && activeContext->GetDevice() == this)
+			activeContext->FlushPendingDestructions();
+	}
+
 	void OpenGLDevice::PushContextForRelease(std::shared_ptr<GL::Context> context) const
 	{
 		std::lock_guard lock(m_releaseQueueMutex);
@@ -629,6 +643,8 @@ namespace Nz
 			context->ReleaseResources();
 			GL::Context::SetCurrentContext(nullptr);
 		}
+		else if (context->IsCurrent())
+			NazaraError("OpenGL context is still current on another thread, its device is being destroyed too early");
 
 		device->PushContextForRelease(std::move(context));
 	}

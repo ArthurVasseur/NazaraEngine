@@ -19,8 +19,11 @@
 #include <NazaraUtils/EnumArray.hpp>
 #include <NazaraUtils/StringHash.hpp>
 #include <array>
+#include <atomic>
+#include <mutex>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 namespace Nz
 {
@@ -95,6 +98,15 @@ namespace Nz::GL
 		Read
 	};
 
+	// Objects shared by every context of a device
+	enum class SharedObjectType
+	{
+		Buffer,
+		Program,
+		Sampler,
+		Texture
+	};
+
 	enum class TextureTarget
 	{
 		Cubemap,
@@ -136,6 +148,8 @@ namespace Nz::GL
 			Context(Context&&) = delete;
 			virtual ~Context();
 
+			using ObjectDeleter = void(*)(const Context& context, GLuint objectId);
+
 			void BindBuffer(BufferTarget target, GLuint buffer, bool force = false) const;
 			[[nodiscard]] GLenum BindFramebuffer(GLuint fbo) const;
 			void BindFramebuffer(FramebufferTarget target, GLuint fbo) const;
@@ -158,6 +172,8 @@ namespace Nz::GL
 
 			inline bool DidLastCallSucceed() const;
 
+			inline void FlushPendingDestructions() const;
+
 			inline bool GetBoolean(GLenum name) const;
 			inline bool GetBoolean(GLenum name, GLuint index) const;
 			inline const OpenGLDevice* GetDevice() const;
@@ -170,6 +186,7 @@ namespace Nz::GL
 			virtual PresentModeFlags GetSupportedPresentModes() const = 0;
 			inline const OpenGLVaoCache& GetVaoCache() const;
 
+			inline bool IsCurrent() const;
 			inline bool IsExtensionSupported(Extension extension) const;
 			inline bool IsExtensionSupported(std::string_view extension) const;
 
@@ -177,15 +194,13 @@ namespace Nz::GL
 
 			bool Initialize(const ContextParams& params);
 
-			inline void NotifyBufferDestruction(GLuint buffer) const;
 			inline void NotifyFramebufferDestruction(GLuint fbo) const;
-			inline void NotifyProgramDestruction(GLuint program) const;
-			inline void NotifySamplerDestruction(GLuint sampler) const;
-			inline void NotifyTextureDestruction(GLuint texture) const;
 			inline void NotifyVertexArrayDestruction(GLuint vao) const;
 
 			template<typename... Args> void PrintFunctionCall(std::size_t funcIndex, Args... args) const;
 			bool ProcessErrorStack() const;
+			void PushObjectDeletion(ObjectDeleter deleter, GLuint objectId) const; //< thread-safe
+			void PushObjectDestruction(SharedObjectType type, GLuint objectId) const; //< thread-safe
 
 			inline void ResetColorWriteMasks() const;
 			inline void ResetDepthWriteMasks() const;
@@ -225,9 +240,14 @@ namespace Nz::GL
 			ContextParams m_params;
 
 		private:
+			void ApplyPendingDestructions() const;
 			void BindTexture(GL::Framebuffer& framebuffer, const OpenGLTexture& texture) const;
 			void HandleDebugMessage(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar* message) const;
 			bool InitializeFallbackFramebuffers() const;
+			inline void NotifyBufferDestruction(GLuint buffer) const;
+			inline void NotifyProgramDestruction(GLuint program) const;
+			inline void NotifySamplerDestruction(GLuint sampler) const;
+			inline void NotifyTextureDestruction(GLuint texture) const;
 			static void BindTextureToFramebuffer(Framebuffer& framebuffer, const OpenGLTexture& texture);
 
 			enum class FunctionIndex
@@ -236,6 +256,20 @@ namespace Nz::GL
 #include <Nazara/OpenGLRenderer/Wrapper/CoreFunctions.hpp>
 
 				Count
+			};
+
+			// An object of this context, to be deleted by the thread owning it
+			struct DeletedObject
+			{
+				ObjectDeleter deleter;
+				GLuint objectId;
+			};
+
+			// A shared object destroyed elsewhere, which this context has to stop referencing
+			struct DestroyedObject
+			{
+				SharedObjectType type;
+				GLuint objectId;
 			};
 
 			struct FallbackFramebuffers;
@@ -290,9 +324,14 @@ namespace Nz::GL
 			std::array<GLFunction, UnderlyingCast(FunctionIndex::Count)> m_originalFunctionPointer;
 			mutable std::unique_ptr<FallbackFramebuffers> m_fallbackFramebuffers;
 			std::unordered_set<std::string, StringHash<>, std::equal_to<>> m_supportedExtensions;
+			mutable std::mutex m_destructionMutex;
+			mutable std::vector<DeletedObject> m_deletedObjects;
+			mutable std::vector<DestroyedObject> m_destroyedObjects;
 			OpenGLVaoCache m_vaoCache;
 			const OpenGLDevice* m_device;
 			mutable State m_state;
+			mutable std::atomic_bool m_hasPendingDestructions;
+			mutable std::atomic_bool m_isCurrent;
 			mutable bool m_didCollectErrors;
 			mutable bool m_hadAnyError;
 			bool m_hasZeroToOneDepth;

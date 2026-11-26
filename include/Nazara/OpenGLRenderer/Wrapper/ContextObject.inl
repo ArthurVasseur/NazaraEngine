@@ -45,9 +45,12 @@ namespace Nz::GL
 	{
 		if (IsValid())
 		{
-			EnsureContext();
+			// Only the thread owning the context can delete its objects, let it do it
+			if (Context::GetCurrentContext() == m_context.Get())
+				C::DestroyHelper(*m_context, m_objectId);
+			else
+				m_context->PushObjectDeletion(&C::DestroyHelper, m_objectId);
 
-			C::DestroyHelper(*m_context, m_objectId);
 			m_objectId = InvalidObject;
 		}
 	}

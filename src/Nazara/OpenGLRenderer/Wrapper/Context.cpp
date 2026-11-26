@@ -114,6 +114,8 @@ namespace Nz::GL
 	Context::Context(const OpenGLDevice* device) :
 	m_vaoCache(*this),
 	m_device(device),
+	m_hasPendingDestructions(false),
+	m_isCurrent(false),
 	m_didCollectErrors(false),
 	m_hadAnyError(false),
 	m_hasZeroToOneDepth(false)
@@ -764,6 +766,20 @@ namespace Nz::GL
 		return hasAnyError;
 	}
 
+	void Context::PushObjectDeletion(ObjectDeleter deleter, GLuint objectId) const
+	{
+		std::lock_guard lock(m_destructionMutex);
+		m_deletedObjects.push_back({ deleter, objectId });
+		m_hasPendingDestructions.store(true, std::memory_order_release);
+	}
+
+	void Context::PushObjectDestruction(SharedObjectType type, GLuint objectId) const
+	{
+		std::lock_guard lock(m_destructionMutex);
+		m_destroyedObjects.push_back({ type, objectId });
+		m_hasPendingDestructions.store(true, std::memory_order_release);
+	}
+
 	void Context::SetCurrentTextureUnit(UInt32 textureUnit) const
 	{
 		if (m_state.currentTextureUnit != textureUnit)
@@ -1053,6 +1069,7 @@ namespace Nz::GL
 		if (currentContext)
 		{
 			currentContext->Desactivate();
+			currentContext->m_isCurrent.store(false, std::memory_order_release);
 			currentContext = nullptr;
 		}
 
@@ -1061,7 +1078,9 @@ namespace Nz::GL
 			if (!context->Activate())
 				return false;
 
+			context->m_isCurrent.store(true, std::memory_order_release);
 			currentContext = context;
+			context->FlushPendingDestructions();
 		}
 
 		return true;
@@ -1179,7 +1198,47 @@ namespace Nz::GL
 	{
 		const Context*& currentContext = s_currentGLContext; //< Pay TLS cost only once
 		if (currentContext == context)
+		{
+			context->m_isCurrent.store(false, std::memory_order_release);
 			currentContext = nullptr;
+		}
+	}
+
+	void Context::ApplyPendingDestructions() const
+	{
+		std::vector<DeletedObject> deletedObjects;
+		std::vector<DestroyedObject> destroyedObjects;
+		{
+			std::lock_guard lock(m_destructionMutex);
+			deletedObjects.swap(m_deletedObjects);
+			destroyedObjects.swap(m_destroyedObjects);
+			m_hasPendingDestructions.store(false, std::memory_order_release);
+		}
+
+		for (const DeletedObject& deletedObject : deletedObjects)
+			deletedObject.deleter(*this, deletedObject.objectId);
+
+		for (const DestroyedObject& destroyedObject : destroyedObjects)
+		{
+			switch (destroyedObject.type)
+			{
+				case SharedObjectType::Buffer:
+					NotifyBufferDestruction(destroyedObject.objectId);
+					break;
+
+				case SharedObjectType::Program:
+					NotifyProgramDestruction(destroyedObject.objectId);
+					break;
+
+				case SharedObjectType::Sampler:
+					NotifySamplerDestruction(destroyedObject.objectId);
+					break;
+
+				case SharedObjectType::Texture:
+					NotifyTextureDestruction(destroyedObject.objectId);
+					break;
+			}
+		}
 	}
 
 	void Context::BindTexture(GL::Framebuffer& framebuffer, const OpenGLTexture& texture) const

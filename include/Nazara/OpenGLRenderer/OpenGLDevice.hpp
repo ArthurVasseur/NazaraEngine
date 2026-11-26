@@ -87,6 +87,7 @@ namespace Nz
 		private:
 			void FlushContextReleaseQueue() const;
 			inline void NotifyContextDestruction(const GL::Context& context) const;
+			void NotifyObjectDestruction(GL::SharedObjectType type, GLuint objectId) const;
 			void PushContextForRelease(std::shared_ptr<GL::Context> context) const;
 
 			struct ActiveAsyncTransfer
