@@ -13,6 +13,7 @@
 #include <Nazara/OpenGLRenderer/Wrapper/Loader.hpp>
 #include <Nazara/OpenGLRenderer/Wrapper/WGL/WGLContext.hpp>
 #include <Nazara/OpenGLRenderer/Wrapper/WGL/WGLFunctions.hpp>
+#include <Nazara/OpenGLRenderer/Wrapper/Win32/Win32Helper.hpp>
 #include <Nazara/Renderer/Renderer.hpp>
 #include <string>
 
@@ -26,6 +27,8 @@ namespace Nz::GL
 
 			std::shared_ptr<Context> CreateContext(const OpenGLDevice* device, const ContextParams& params, Context* shareContext) const override;
 			std::shared_ptr<Context> CreateContext(const OpenGLDevice* device, const ContextParams& params, WindowHandle handle, Context* shareContext) const override;
+
+			inline HDC GetDummyDeviceContext() const;
 
 			ContextType GetPreferredContextType() const override;
 
@@ -43,8 +46,12 @@ namespace Nz::GL
 #undef NAZARA_OPENGLRENDERER_FUNC
 
 		private:
+			bool CreateDummyWindow();
+
 			DynLib m_gdi32Lib;
 			DynLib m_opengl32Lib;
+			HWNDHandle m_dummyWindow;
+			HDC m_dummyDeviceContext;
 			WGLContext m_baseContext;
 	};
 }

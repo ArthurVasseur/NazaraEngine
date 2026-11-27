@@ -9,6 +9,7 @@
 namespace Nz::GL
 {
 	WGLLoader::WGLLoader(const Renderer::Config& config) :
+	m_dummyDeviceContext(nullptr),
 	m_baseContext(nullptr, *this)
 	{
 		if (!m_opengl32Lib.Load("opengl32.dll"))
@@ -41,6 +42,9 @@ namespace Nz::GL
 #undef NAZARA_OPENGLRENDERER_EXT_BEGIN
 #undef NAZARA_OPENGLRENDERER_EXT_END
 #undef NAZARA_OPENGLRENDERER_EXT_FUNC
+
+		if (!CreateDummyWindow())
+			throw std::runtime_error("failed to create dummy window");
 
 		// In order to load OpenGL functions, we have to create a context first
 		WGLContext loadContext(nullptr, *this);
@@ -90,6 +94,51 @@ namespace Nz::GL
 
 		if (!created)
 			throw std::runtime_error("failed to create or initialize base context");
+	}
+
+	bool WGLLoader::CreateDummyWindow()
+	{
+		m_dummyWindow.reset(::CreateWindowA("STATIC", nullptr, WS_DISABLED | WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandle(nullptr), nullptr));
+		if (!m_dummyWindow)
+		{
+			NazaraError("failed to create dummy window: {0}", Error::GetLastSystemError());
+			return false;
+		}
+
+		::ShowWindow(m_dummyWindow.get(), FALSE);
+
+		m_dummyDeviceContext = ::GetDC(m_dummyWindow.get());
+		if (!m_dummyDeviceContext)
+		{
+			NazaraError("failed to retrieve dummy window device context: {0}", Error::GetLastSystemError());
+			return false;
+		}
+
+		// Every windowless context shares this device context, whose pixel format can only be set once
+		PIXELFORMATDESCRIPTOR descriptor = {};
+		descriptor.nSize = sizeof(PIXELFORMATDESCRIPTOR);
+		descriptor.nVersion = 1;
+		descriptor.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+		descriptor.iPixelType = PFD_TYPE_RGBA;
+		descriptor.cColorBits = 24;
+		descriptor.cAlphaBits = 8;
+		descriptor.cDepthBits = 24;
+		descriptor.cStencilBits = 8;
+
+		int pixelFormat = ChoosePixelFormat(m_dummyDeviceContext, &descriptor);
+		if (pixelFormat == 0)
+		{
+			NazaraError("failed to choose dummy window pixel format: {0}", Error::GetLastSystemError());
+			return false;
+		}
+
+		if (!SetPixelFormat(m_dummyDeviceContext, pixelFormat, &descriptor))
+		{
+			NazaraError("failed to set dummy window pixel format: {0}", Error::GetLastSystemError());
+			return false;
+		}
+
+		return true;
 	}
 
 	std::shared_ptr<Context> WGLLoader::CreateContext(const OpenGLDevice* device, const ContextParams& params, Context* shareContext) const

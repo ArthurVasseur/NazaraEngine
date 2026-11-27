@@ -3,6 +3,10 @@
 // For conditions of distribution and use, see copyright notice in Export.hpp
 
 
-namespace Nz::Vk
+namespace Nz::GL
 {
+	inline HDC WGLLoader::GetDummyDeviceContext() const
+	{
+		return m_dummyDeviceContext;
+	}
 }

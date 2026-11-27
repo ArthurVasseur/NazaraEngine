@@ -20,28 +20,10 @@ namespace Nz::GL
 	{
 		Destroy();
 
-		// Creating a context requires a device context, create window to get one
-		HWNDHandle window(::CreateWindowA("STATIC", nullptr, WS_DISABLED | WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandle(nullptr), nullptr));
-		if (!window)
-		{
-			NazaraError("failed to create dummy window: {0}", Error::GetLastSystemError());
-			return false;
-		}
+		// A window belongs to the thread which created it, share the device context of the loader
+		m_deviceContext = m_loader.GetDummyDeviceContext();
 
-		::ShowWindow(window.get(), FALSE);
-
-		m_deviceContext = ::GetDC(window.get());
-		if (!m_deviceContext)
-		{
-			NazaraError("failed to retrieve dummy window device context: {0}", Error::GetLastSystemError());
-			return false;
-		}
-
-		if (!CreateInternal(baseContext, params, shareContext))
-			return false;
-
-		m_window = std::move(window);
-		return true;
+		return CreateInternal(baseContext, params, shareContext);
 	}
 
 	bool WGLContext::Create(const WGLContext* baseContext, const ContextParams& params, WindowHandle window, const WGLContext* shareContext)
@@ -321,6 +303,10 @@ namespace Nz::GL
 
 	bool WGLContext::SetPixelFormat()
 	{
+		// The loader already set the format of its shared window, and it can only be set once
+		if (m_deviceContext == m_loader.GetDummyDeviceContext())
+			return true;
+
 		PIXELFORMATDESCRIPTOR descriptor = {};
 		descriptor.nSize = sizeof(PIXELFORMATDESCRIPTOR);
 		descriptor.nVersion = 1;

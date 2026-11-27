@@ -78,7 +78,6 @@ namespace Nz::GL
 			const WGLLoader& m_loader;
 			HDC m_deviceContext;
 			HGLRC m_handle;
-			HWNDHandle m_window;
 	};
 }
 
