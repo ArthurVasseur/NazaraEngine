@@ -63,8 +63,8 @@ namespace Nz
 
 		m_deviceInfo.type = GpuDeviceType::Unknown; //< TODO: Try to extract from device name pattern
 
-		// Multithreading with OpenGL is complicated and technically supported by heavily depends on the driver
-		m_deviceInfo.features.multiThreading = false;
+		// Requires one context per thread and explicit synchronization between them, which drivers handle unevenly
+		m_deviceInfo.features.multiThreading = true;
 
 		// Features
 		const auto& contextParams = m_referenceContext->GetParams();
