@@ -513,7 +513,7 @@ namespace Nz
 	{
 		// A context state and the VAOs it built from this object may only be touched by the thread owning it
 		{
-			std::lock_guard lock(m_contextMutex);
+			std::shared_lock lock(m_contextMutex);
 			for (const GL::Context* context : m_contexts)
 				context->PushObjectDestruction(type, objectId);
 		}
@@ -618,7 +618,8 @@ namespace Nz
 	{
 		const GL::Context& consumer = EnsureContext();
 
-		std::lock_guard lock(m_contextMutex);
+		// Shared, so that a CPU wait doesn't keep the other threads from creating or destroying objects
+		std::shared_lock lock(m_contextMutex);
 		for (const GL::Context* producer : m_contexts)
 		{
 			// Commands submitted on the same context are already ordered

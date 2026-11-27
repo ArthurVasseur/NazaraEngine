@@ -17,6 +17,7 @@
 #include <Nazara/Renderer/Renderer.hpp>
 #include <functional>
 #include <mutex>
+#include <shared_mutex>
 #include <unordered_set>
 #include <vector>
 
@@ -104,7 +105,7 @@ namespace Nz
 			};
 
 			// Declared first to outlive every context (they unregister themselves on destruction)
-			mutable std::mutex m_contextMutex;
+			mutable std::shared_mutex m_contextMutex;
 			mutable std::mutex m_releaseQueueMutex;
 			mutable std::vector<ReleaseCallback> m_releaseQueue;
 			mutable std::vector<std::shared_ptr<GL::Context>> m_contextReleaseQueue;
