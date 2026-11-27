@@ -17,6 +17,8 @@ namespace
 {
 	constexpr Nz::UInt64 BufferSize = 4 * 1024;
 	constexpr std::size_t BufferCountPerIteration = 64;
+	constexpr std::size_t FramebufferCount = 16;
+	constexpr Nz::UInt32 FramebufferSize = 64;
 	constexpr unsigned int IterationCount = 32;
 
 	struct ProducedBuffer
@@ -138,6 +140,64 @@ int main(int argc, char* argv[])
 
 	std::cout << bufferCount << " buffers created, filled and read back in " << elapsedTime.count() << "ms" << std::endl;
 	std::cout << mismatchCount << " mismatches" << std::endl;
+
+	// A framebuffer owns one object per context, which only the thread owning that context can delete
+	{
+		std::vector<Nz::GpuRenderPass::Attachment> attachments = {
+			{
+				Nz::PixelFormat::RGBA8,
+				Nz::AttachmentLoadOp::Clear,
+				Nz::AttachmentLoadOp::Discard,
+				Nz::AttachmentStoreOp::Store,
+				Nz::AttachmentStoreOp::Discard,
+				Nz::TextureLayout::Undefined,
+				Nz::TextureLayout::ColorInput
+			}
+		};
+
+		std::vector<Nz::GpuRenderPass::SubpassDescription> subpassDescriptions = {
+			{ { Nz::GpuRenderPass::AttachmentReference{ 0, Nz::TextureLayout::ColorOutput } }, {}, {}, std::nullopt }
+		};
+
+		std::vector<Nz::GpuRenderPass::SubpassDependency> subpassDependencies = {
+			{
+				Nz::GpuRenderPass::ExternalSubpassIndex, Nz::PipelineStage::ColorOutput, {},
+				0, Nz::PipelineStage::ColorOutput, Nz::MemoryAccess::ColorWrite,
+				true
+			}
+		};
+
+		std::shared_ptr<Nz::GpuRenderPass> renderPass = device->InstantiateRenderPass(std::move(attachments), std::move(subpassDescriptions), std::move(subpassDependencies));
+
+		std::vector<std::shared_ptr<Nz::GpuFramebuffer>> framebuffers;
+
+		for (std::size_t i = 0; i < FramebufferCount; ++i)
+		{
+			Schedule([&]
+			{
+				Nz::TextureInfo textureInfo;
+				textureInfo.pixelFormat = Nz::PixelFormat::RGBA8;
+				textureInfo.type = Nz::ImageType::E2D;
+				textureInfo.usageFlags = Nz::TextureUsage::ColorAttachment | Nz::TextureUsage::ShaderSampling;
+				textureInfo.levelCount = 1;
+				textureInfo.width = FramebufferSize;
+				textureInfo.height = FramebufferSize;
+
+				std::shared_ptr<Nz::Texture> texture = device->InstantiateTexture(textureInfo);
+				std::shared_ptr<Nz::GpuFramebuffer> framebuffer = device->InstantiateFramebuffer(FramebufferSize, FramebufferSize, renderPass, { std::move(texture) });
+
+				std::lock_guard lock(mutex);
+				framebuffers.push_back(std::move(framebuffer));
+			});
+		}
+
+		taskScheduler->WaitForTasks();
+
+		std::cout << framebuffers.size() << " framebuffers created on worker threads" << std::endl;
+		framebuffers.clear();
+		std::cout << "framebuffers released from the main thread" << std::endl;
+	}
+
 	std::cout << "releasing thread commands" << std::endl;
 	threadCommands.Clear();
 
