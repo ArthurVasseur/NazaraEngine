@@ -18,6 +18,10 @@
 namespace Nz::GL
 {
 	thread_local constinit const Context* s_currentGLContext = nullptr;
+#ifdef NAZARA_DEBUG
+	thread_local constinit std::size_t s_contextSwitchCount = 0;
+	thread_local constinit std::size_t s_fenceWaitCount = 0;
+#endif
 	std::atomic_uint64_t s_nextContextId = 0;
 
 	namespace
@@ -1085,11 +1089,27 @@ namespace Nz::GL
 		return s_currentGLContext;
 	}
 
+#ifdef NAZARA_DEBUG
+	std::size_t Context::GetThreadFenceWaitCount()
+	{
+		return s_fenceWaitCount;
+	}
+
+	std::size_t Context::GetThreadSwitchCount()
+	{
+		return s_contextSwitchCount;
+	}
+#endif
+
 	bool Context::SetCurrentContext(const Context* context)
 	{
 		const Context*& currentContext = s_currentGLContext; //< Pay TLS cost once
 		if (currentContext == context)
 			return true;
+
+#ifdef NAZARA_DEBUG
+		++s_contextSwitchCount;
+#endif
 
 		if (currentContext)
 		{
@@ -1149,6 +1169,10 @@ namespace Nz::GL
 		WaitedWork& waitedWork = consumer.m_waitedWork[m_uniqueId];
 		if ((waitOnCpu ? waitedWork.cpuSequence : waitedWork.gpuSequence) >= m_workSequence)
 			return;
+
+#ifdef NAZARA_DEBUG
+		++s_fenceWaitCount;
+#endif
 
 		if (waitOnCpu)
 		{

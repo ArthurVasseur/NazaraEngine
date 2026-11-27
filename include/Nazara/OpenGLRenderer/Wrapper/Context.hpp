@@ -230,6 +230,10 @@ namespace Nz::GL
 			Context& operator=(Context&&) = delete;
 
 			static const Context* GetCurrentContext();
+#ifdef NAZARA_DEBUG
+			static std::size_t GetThreadFenceWaitCount();
+			static std::size_t GetThreadSwitchCount();
+#endif
 			static bool SetCurrentContext(const Context* context);
 
 			NazaraSignal(OnContextDestruction, Context* /*context*/);
