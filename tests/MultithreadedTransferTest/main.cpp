@@ -2,6 +2,7 @@
 #include <Nazara/Core/TaskScheduler.hpp>
 #include <Nazara/Core/ThreadLocalData.hpp>
 #include <Nazara/Renderer.hpp>
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <mutex>
@@ -62,7 +63,8 @@ int main(int argc, char* argv[])
 	std::vector<ProducedBuffer> producedBuffers;
 
 	std::size_t bufferCount = 0;
-	std::size_t mismatchCount = 0;
+	std::atomic_size_t mismatchCount = 0;
+	std::atomic_bool mapFailed = false;
 
 	auto startTime = std::chrono::steady_clock::now();
 
@@ -100,26 +102,46 @@ int main(int argc, char* argv[])
 		if (!pendingCommands.empty())
 			device->SubmitAsyncCommands(std::span(pendingCommands), true);
 
-		for (const ProducedBuffer& producedBuffer : producedBuffers)
+		// Half on the main thread, half on the workers, so several consumer contexts compete for the fences
+		for (std::size_t bufferIndex = 0; bufferIndex < producedBuffers.size(); ++bufferIndex)
 		{
-			const Nz::UInt32* content = static_cast<const Nz::UInt32*>(producedBuffer.buffer->Map(0, Nz::Buffer::WholeSize));
-			if (!content)
+			auto ReadBack = [&, bufferIndex, iteration]
 			{
-				std::cerr << "failed to map buffer" << std::endl;
-				return EXIT_FAILURE;
-			}
+				const ProducedBuffer& producedBuffer = producedBuffers[bufferIndex];
 
-			for (std::size_t i = 0; i < BufferSize / sizeof(Nz::UInt32); ++i)
-			{
-				if (content[i] != producedBuffer.pattern)
+				const Nz::UInt32* content = static_cast<const Nz::UInt32*>(producedBuffer.buffer->Map(0, Nz::Buffer::WholeSize));
+				if (!content)
 				{
-					std::cerr << "iteration " << iteration << ": expected " << producedBuffer.pattern << ", got " << content[i] << " at index " << i << std::endl;
-					mismatchCount++;
-					break;
+					mapFailed = true;
+					return;
 				}
-			}
 
-			producedBuffer.buffer->Unmap();
+				for (std::size_t i = 0; i < BufferSize / sizeof(Nz::UInt32); ++i)
+				{
+					if (content[i] != producedBuffer.pattern)
+					{
+						std::lock_guard lock(mutex);
+						std::cerr << "iteration " << iteration << ": expected " << producedBuffer.pattern << ", got " << content[i] << " at index " << i << std::endl;
+						mismatchCount++;
+						break;
+					}
+				}
+
+				producedBuffer.buffer->Unmap();
+			};
+
+			if (bufferIndex % 2 == 0)
+				ReadBack();
+			else
+				Schedule(ReadBack);
+		}
+
+		taskScheduler->WaitForTasks();
+
+		if (mapFailed)
+		{
+			std::cerr << "failed to map buffer" << std::endl;
+			return EXIT_FAILURE;
 		}
 
 		bufferCount += producedBuffers.size();
@@ -139,7 +161,7 @@ int main(int argc, char* argv[])
 	auto elapsedTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime);
 
 	std::cout << bufferCount << " buffers created, filled and read back in " << elapsedTime.count() << "ms" << std::endl;
-	std::cout << mismatchCount << " mismatches" << std::endl;
+	std::cout << mismatchCount.load() << " mismatches" << std::endl;
 
 	// A framebuffer owns one object per context, which only the thread owning that context can delete
 	{
