@@ -8,6 +8,7 @@
 #define NAZARA_OPENGLRENDERER_WRAPPER_WIN32_WIN32HELPER_HPP
 
 #include <NazaraUtils/Prerequisites.hpp>
+#include <Nazara/Core/Error.hpp>
 #include <memory>
 #include <type_traits>
 #include <Windows.h>
@@ -18,7 +19,9 @@ namespace Nz::GL
 	{
 		void operator()(HWND handle) const
 		{
-			DestroyWindow(handle);
+			// Only the thread which created a window can destroy it
+			if (!DestroyWindow(handle))
+				NazaraWarning("failed to destroy window: {0}", Error::GetLastSystemError());
 		}
 	};
 
