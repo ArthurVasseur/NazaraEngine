@@ -170,13 +170,9 @@ namespace Nz
 		{
 			for (auto& asyncTransfer : m_activeAsyncTransfer)
 				context->glDeleteSync(asyncTransfer.completionFence);
-
-			for (const PendingFence& pendingFence : m_pendingFences)
-				context->glDeleteSync(pendingFence.fence);
 		}
 
 		m_activeAsyncTransfer.clear();
-		m_pendingFences.clear();
 
 		// Queued objects are freed along with the contexts they belong to
 		{
@@ -256,6 +252,8 @@ namespace Nz
 
 		WaitForContextWork();
 		commandBuffer.Execute();
+
+		EnsureContext().PublishWork();
 	}
 
 	void OpenGLDevice::FlushContextReleaseQueue() const
@@ -268,19 +266,6 @@ namespace Nz
 
 		// Their own objects were freed by the thread owning them, only the contexts are left to delete
 		contexts.clear();
-	}
-
-	void OpenGLDevice::FlushContextWork(const GL::Context& context) const
-	{
-		GLsync fence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-		if (!fence)
-			return;
-
-		// The fence has to reach the GPU
-		context.glFlush();
-
-		std::lock_guard lock(m_pendingFenceMutex);
-		m_pendingFences.push_back({ &context, fence });
 	}
 
 	void OpenGLDevice::FlushReleaseQueue()
@@ -578,7 +563,7 @@ namespace Nz
 			activeTransfer.completionFence = context.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
 			// Let the other contexts wait for these transfers
-			FlushContextWork(context);
+			context.PublishWork();
 
 			activeTransfer.asyncTransfers.reserve(transferCommands.size());
 			for (std::size_t i = 0; i < transferCommands.size(); ++i)
@@ -612,26 +597,6 @@ namespace Nz
 		}
 	}
 
-	void OpenGLDevice::WaitForContextWork() const
-	{
-		const GL::Context& context = EnsureContext();
-
-		std::vector<PendingFence> pendingFences;
-		{
-			std::lock_guard lock(m_pendingFenceMutex);
-			pendingFences.swap(m_pendingFences);
-		}
-
-		for (const PendingFence& pendingFence : pendingFences)
-		{
-			// Commands submitted on the same context are already ordered
-			if (pendingFence.producer != &context)
-				context.glWaitSync(pendingFence.fence, 0, GL_TIMEOUT_IGNORED);
-
-			context.glDeleteSync(pendingFence.fence);
-		}
-	}
-
 	OpenGLDevice::ThreadContext::~ThreadContext()
 	{
 		if (!context)
@@ -647,6 +612,19 @@ namespace Nz
 			NazaraError("OpenGL context is still current on another thread, its device is being destroyed too early");
 
 		device->PushContextForRelease(std::move(context));
+	}
+
+	void OpenGLDevice::WaitForContextWork(bool waitOnCpu) const
+	{
+		const GL::Context& consumer = EnsureContext();
+
+		std::lock_guard lock(m_contextMutex);
+		for (const GL::Context* producer : m_contexts)
+		{
+			// Commands submitted on the same context are already ordered
+			if (producer != &consumer)
+				producer->WaitForWork(consumer, waitOnCpu);
+		}
 	}
 
 	void OpenGLDevice::WaitForIdle()

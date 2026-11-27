@@ -35,6 +35,8 @@ namespace Nz
 
 		if (levelCount != m_textureInfo.levelCount)
 			targetTexture->SetParameteri(GL_TEXTURE_MAX_LEVEL, m_textureInfo.levelCount - 1);
+
+		targetTexture->EnsureDeviceContext().PublishWork();
 	}
 
 	inline GpuDevice* OpenGLTexture::GetDevice()

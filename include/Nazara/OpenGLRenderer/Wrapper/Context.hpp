@@ -22,6 +22,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -199,6 +200,9 @@ namespace Nz::GL
 
 			template<typename... Args> void PrintFunctionCall(std::size_t funcIndex, Args... args) const;
 			bool ProcessErrorStack() const;
+
+			void PublishWork() const;
+
 			void PushObjectDeletion(ObjectDeleter deleter, GLuint objectId) const; //< thread-safe
 			void PushObjectDestruction(SharedObjectType type, GLuint objectId) const; //< thread-safe
 
@@ -206,7 +210,7 @@ namespace Nz::GL
 			inline void ResetDepthWriteMasks() const;
 			inline void ResetStencilWriteMasks() const;
 
-			void ReleaseResources(); //< has to be current
+			void ReleaseResources(); //< makes the context current if it isn't
 
 			void SetCurrentTextureUnit(UInt32 textureUnit) const;
 			virtual void SetPresentMode(PresentMode presentMode) = 0;
@@ -216,6 +220,8 @@ namespace Nz::GL
 			virtual void SwapBuffers() = 0;
 
 			void UpdateStates(const RenderStates& renderStates, bool isViewportFlipped) const;
+
+			void WaitForWork(const Context& consumer, bool waitOnCpu) const;
 
 #define NAZARA_OPENGLRENDERER_FUNCTION(name, sig) sig name = nullptr;
 #include <Nazara/OpenGLRenderer/Wrapper/CoreFunctions.hpp>
@@ -274,6 +280,13 @@ namespace Nz::GL
 
 			struct FallbackFramebuffers;
 
+			// The newest work of a producer this context waited for, on the GPU and on the CPU
+			struct WaitedWork
+			{
+				UInt64 gpuSequence = 0;
+				UInt64 cpuSequence = 0;
+			};
+
 			struct State
 			{
 				struct Box
@@ -325,11 +338,16 @@ namespace Nz::GL
 			mutable std::unique_ptr<FallbackFramebuffers> m_fallbackFramebuffers;
 			std::unordered_set<std::string, StringHash<>, std::equal_to<>> m_supportedExtensions;
 			mutable std::mutex m_destructionMutex;
+			mutable std::mutex m_workFenceMutex;
+			mutable std::unordered_map<UInt64, WaitedWork> m_waitedWork; //< only read and written by the thread owning this context
 			mutable std::vector<DeletedObject> m_deletedObjects;
 			mutable std::vector<DestroyedObject> m_destroyedObjects;
 			OpenGLVaoCache m_vaoCache;
 			const OpenGLDevice* m_device;
 			mutable State m_state;
+			mutable GLsync m_workFence;
+			mutable UInt64 m_workSequence;
+			UInt64 m_uniqueId;
 			mutable std::atomic_bool m_hasPendingDestructions;
 			mutable std::atomic_bool m_isCurrent;
 			mutable bool m_didCollectErrors;

@@ -18,6 +18,7 @@
 namespace Nz::GL
 {
 	thread_local constinit const Context* s_currentGLContext = nullptr;
+	std::atomic_uint64_t s_nextContextId = 0;
 
 	namespace
 	{
@@ -114,6 +115,9 @@ namespace Nz::GL
 	Context::Context(const OpenGLDevice* device) :
 	m_vaoCache(*this),
 	m_device(device),
+	m_workFence(nullptr),
+	m_workSequence(0),
+	m_uniqueId(s_nextContextId++),
 	m_hasPendingDestructions(false),
 	m_isCurrent(false),
 	m_didCollectErrors(false),
@@ -746,6 +750,27 @@ namespace Nz::GL
 		NazaraDebug(ss.str());
 	}
 
+	void Context::PublishWork() const
+	{
+		NazaraAssertMsg(GetCurrentContext() == this, "context must be current");
+
+		GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		if (!fence)
+			return;
+
+		// The fence has to reach the GPU
+		glFlush();
+
+		std::lock_guard lock(m_workFenceMutex);
+
+		// Waiting for the newest fence of a context covers everything it submitted before
+		if (m_workFence)
+			glDeleteSync(m_workFence);
+
+		m_workFence = fence;
+		++m_workSequence;
+	}
+
 	bool Context::ProcessErrorStack() const
 	{
 		assert(GetCurrentContext() == this);
@@ -1088,10 +1113,55 @@ namespace Nz::GL
 
 	void Context::ReleaseResources()
 	{
+		const Context* previousContext = GetCurrentContext();
+		if (previousContext != this && !SetCurrentContext(this))
+			NazaraError("failed to activate context, its objects may be released on another context");
+
 		OnContextDestruction(this);
 
 		m_fallbackFramebuffers.reset();
 		m_vaoCache.Clear();
+
+		{
+			// Finish the published work rather than leave a fence the other contexts can no longer wait for
+			std::lock_guard lock(m_workFenceMutex);
+			if (m_workFence)
+			{
+				glFinish();
+				glDeleteSync(m_workFence);
+				m_workFence = nullptr;
+			}
+		}
+
+		if (previousContext != this && !SetCurrentContext(previousContext))
+			NazaraError("failed to restore the previously active context");
+	}
+
+	void Context::WaitForWork(const Context& consumer, bool waitOnCpu) const
+	{
+		NazaraAssertMsg(GetCurrentContext() == &consumer, "consumer context must be current");
+
+		// Holding the fence while waiting keeps PublishWork from deleting it
+		std::lock_guard lock(m_workFenceMutex);
+		if (!m_workFence)
+			return;
+
+		WaitedWork& waitedWork = consumer.m_waitedWork[m_uniqueId];
+		if ((waitOnCpu ? waitedWork.cpuSequence : waitedWork.gpuSequence) >= m_workSequence)
+			return;
+
+		if (waitOnCpu)
+		{
+			// The timeout can be rounded down, so it may expire before the fence is signaled
+			while (consumer.glClientWaitSync(m_workFence, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED) == GL_TIMEOUT_EXPIRED);
+
+			// Observing the fence on the CPU means the work is done for the GPU as well
+			waitedWork.cpuSequence = m_workSequence;
+		}
+		else
+			consumer.glWaitSync(m_workFence, 0, GL_TIMEOUT_IGNORED);
+
+		waitedWork.gpuSequence = m_workSequence;
 	}
 
 	bool Context::ImplementFallback(std::string_view function)

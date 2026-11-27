@@ -78,7 +78,10 @@ namespace Nz
 
 	bool OpenGLBuffer::Fill(const void* data, UInt64 offset, UInt64 size)
 	{
+		const GL::Context& context = m_buffer.EnsureDeviceContext();
 		m_buffer.SubData(GLintptr(offset), GLsizeiptr(size), data);
+		context.PublishWork();
+
 		return true;
 	}
 
@@ -94,6 +97,9 @@ namespace Nz
 
 	void* OpenGLBuffer::Map(UInt64 offset, UInt64 size)
 	{
+		// Mapping reads on the CPU, so waiting on the GPU isn't enough
+		m_buffer.GetDevice()->WaitForContextWork(true);
+
 		if (GetUsageFlags() & BufferUsage::PersistentMapping)
 			return static_cast<UInt8*>(m_persistentMappedPtr) + offset;
 		else
@@ -113,7 +119,11 @@ namespace Nz
 
 	bool OpenGLBuffer::Unmap()
 	{
-		return m_buffer.Unmap();
+		bool succeeded = m_buffer.Unmap();
+
+		m_buffer.EnsureDeviceContext().PublishWork();
+
+		return succeeded;
 	}
 
 	void OpenGLBuffer::UpdateDebugName(std::string_view name)

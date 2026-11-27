@@ -26,6 +26,8 @@ namespace Nz
 		m_owner.GetDevice().WaitForContextWork();
 
 		commandBuffer.Execute();
+
+		m_owner.GetDevice().EnsureContext().PublishWork();
 	}
 
 	UInt32 OpenGLRenderImage::GetImageIndex() const
@@ -52,5 +54,7 @@ namespace Nz
 		m_owner.GetDevice().WaitForContextWork();
 
 		oglCommandBuffer->Execute();
+
+		m_owner.GetDevice().EnsureContext().PublishWork();
 	}
 }

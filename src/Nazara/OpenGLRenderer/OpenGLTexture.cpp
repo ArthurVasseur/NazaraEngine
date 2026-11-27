@@ -153,12 +153,17 @@ namespace Nz
 
 	bool OpenGLTexture::Update(const void* ptr, bool buildMipmaps, UInt32 srcWidth, UInt32 srcHeight)
 	{
-		bool texUpdate = Update(ptr, Boxui(0, 0, 0, m_textureInfo.width, m_textureInfo.height, m_textureInfo.depth), srcWidth, srcHeight, 0);
-		if (!texUpdate)
+		if (!Update(ptr, Boxui(0, 0, 0, m_textureInfo.width, m_textureInfo.height, m_textureInfo.depth), srcWidth, srcHeight, 0))
 			return false;
 
 		if (buildMipmaps)
+		{
+			const GL::Context& context = m_texture.EnsureDeviceContext();
 			m_texture.GenerateMipmap();
+
+			// The upload was published before the mipmaps, publish them as well
+			context.PublishWork();
+		}
 
 		return true;
 	}
@@ -252,6 +257,8 @@ namespace Nz
 			NazaraError("texture update failed");
 			return false;
 		}
+
+		context.PublishWork();
 
 		return true;
 	}
